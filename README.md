@@ -11,12 +11,12 @@ The implementation starts with a mutable balance per account and progressively a
 * a HikariCP connection pool
 * concurrent-transfer performance tests
 
-The companion design story is in the [Double Entry Ledger blog series](https://blog.saitej.me/projects/double-entry-ledger/). The longer-term ledger, partitioning, Kafka and reconciliation design is discussed there; the current service is the working wallet prototype rather than the completed ledger implementation.
+The companion design story is in the [Wallet Service blog series](https://blog.saitej.me/projects/wallet-service/). The longer-term ledger, partitioning, Kafka and reconciliation design is discussed there; the current service is the working wallet prototype rather than the completed ledger implementation.
 
 ## Repository
 
 * [GitHub repository](https://github.com/saitejdandge/wallet-service)
-* [Blog series](https://blog.saitej.me/projects/double-entry-ledger/)
+* [Wallet Service blog series](https://blog.saitej.me/projects/wallet-service/)
 
 ## Stack
 
