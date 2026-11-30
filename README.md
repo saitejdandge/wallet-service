@@ -140,6 +140,21 @@ The lock is taken in a consistent order so transfers in opposite directions do n
 
 The current prototype stores balances in `accounts.amount`. The append-only double-entry ledger described in the blog is the next design step, not a claim about the current schema.
 
+## How the design evolves
+
+The blog follows the service as the requirements become harder:
+
+1. **Start with a simple wallet.** Store one balance per account and move money with two updates.
+2. **Make the transfer atomic.** Put both updates inside `BEGIN ... COMMIT`, so a crash cannot save only one side.
+3. **Handle concurrent transfers.** Lock the account rows with `SELECT ... FOR UPDATE`, always in ascending account-id order.
+4. **Make retries safe.** Store an idempotency key and the response in the same transaction as the money movement.
+5. **Add an audit trail.** Replace mutable balance history with double-entry debit and credit records.
+6. **Deal with hot accounts.** Split the platform account when every top-up starts waiting on the same row.
+7. **Keep the ledger manageable.** Estimate its growth and partition it by month.
+8. **Tell other systems what happened.** Use a transactional outbox and Kafka for notifications, reports and reconciliation.
+
+The current repository implements the first four steps. The later ledger and event-driven steps are design work documented in the series.
+
 ## License
 
 This project is for learning and experimentation. It is not a production payment system.
