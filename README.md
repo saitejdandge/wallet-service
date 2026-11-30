@@ -1,37 +1,145 @@
-# wallet-service
+# Wallet Service
 
-This project was created using the [Ktor Project Generator](https://start.ktor.io).
+A small wallet service used to explore the engineering problems behind safe money movement.
 
-Here are some useful links to get you started:
+The implementation starts with a mutable balance per account and progressively adds the pieces needed for a reliable transfer:
 
-* [Ktor Documentation](https://ktor.io/docs/home.html)
-* [Ktor GitHub page](https://github.com/ktorio/ktor)
-* [Ktor Slack chat](https://app.slack.com/client/T09229ZC6/C0A974TJ9). [Request an invite](https://surveys.jetbrains.com/s3/kotlin-slack-sign-up).
+* PostgreSQL transactions
+* row-level locking with `SELECT ... FOR UPDATE`
+* deterministic lock ordering to avoid deadlocks
+* idempotency keys for safe client retries
+* a HikariCP connection pool
+* concurrent-transfer performance tests
 
-## Features
+The companion design story is in the [Double Entry Ledger blog series](https://blog.saitej.me/projects/double-entry-ledger/). The longer-term ledger, partitioning, Kafka and reconciliation design is discussed there; the current service is the working wallet prototype rather than the completed ledger implementation.
 
-Here's a list of features included in this project:
+## Repository
 
-| Name                                                                                  | Description                                                                        |
-|---------------------------------------------------------------------------------------|------------------------------------------------------------------------------------|
-| [Content Negotiation](https://start.ktor.io/p/io.ktor/server-content-negotiation)     | Provides automatic content conversion according to Content-Type and Accept headers |
-| [kotlinx.serialization](https://start.ktor.io/p/io.ktor/server-kotlinx-serialization) | Handles JSON serialization using kotlinx.serialization library                     |
-| [PostgreSQL](https://start.ktor.io/p/org.jetbrains/server-postgres)                   | Adds Postgres database support                                                     |
-| [Status Pages](https://start.ktor.io/p/io.ktor/server-status-pages)                   | Provides exception handling for routes                                             |
+* [GitHub repository](https://github.com/saitejdandge/wallet-service)
+* [Blog series](https://blog.saitej.me/projects/double-entry-ledger/)
 
-## Building & Running
+## Stack
 
-To build or run the project, use one of the following tasks:
+* Kotlin
+* Ktor
+* PostgreSQL
+* JDBC
+* HikariCP
+* kotlinx.serialization
+* k6 for load testing
 
-| Task              | Description       |
-|-------------------|-------------------|
-| `./gradlew test`  | Run the tests     |
-| `./gradlew build` | Build the project |
-| `./gradlew run`   | Run the server    |
+## API
 
-If the server starts successfully, you'll see the following output:
+### Create an account
 
+```http
+POST /accounts
+Content-Type: application/json
+
+{
+  "name": "Asha",
+  "amount": 500
+}
 ```
-2024-12-04 14:32:45.584 [main] INFO  Application - Application started in 0.303 seconds.
-2024-12-04 14:32:45.682 [main] INFO  Application - Responding at http://0.0.0.0:8080
+
+### Transfer money
+
+`Idempotency-Key` is required. Reuse the same UUID when retrying the same request.
+
+```http
+POST /accounts/transfer
+Content-Type: application/json
+Idempotency-Key: 9f1c2a4e-5b7d-4e3a-8c21-0d6f4b2e7a11
+
+{
+  "senderId": 1,
+  "receiverId": 2,
+  "amount": 100
+}
 ```
+
+The service returns the original stored response when it receives the same idempotency key again. Reusing a key with a different request returns `409 Conflict`.
+
+### Health check
+
+```http
+GET /health
+```
+
+## Run locally
+
+### 1. Start PostgreSQL
+
+Docker is the easiest way to start a local database:
+
+```bash
+docker run -d \
+  --name wallet-postgres \
+  -e POSTGRES_USER=wallet \
+  -e POSTGRES_PASSWORD=wallet \
+  -e POSTGRES_DB=wallet \
+  -p 5432:5432 \
+  postgres:16-alpine
+```
+
+### 2. Start the service
+
+From the repository root:
+
+```bash
+./gradlew run
+```
+
+The default configuration connects to:
+
+```text
+jdbc:postgresql://localhost:5432/wallet
+```
+
+The server listens on `http://localhost:8080`.
+
+## Test and build
+
+```bash
+./gradlew test
+./gradlew build
+```
+
+## Performance tests
+
+The performance harness starts PostgreSQL and the service, runs a k6 scenario, checks the final balances, and records lock waits and deadlocks.
+
+```bash
+./performance/run.sh concurrent-transfers-same-accounts 100 60s
+```
+
+This scenario sends many concurrent transfers between the same two accounts. It is intentionally the worst case for row locking: every request wants the same account rows.
+
+Set `POOL_SIZE` to compare different connection-pool sizes:
+
+```bash
+POOL_SIZE=20 ./performance/run.sh concurrent-transfers-same-accounts 100 60s
+```
+
+See [`performance/README.md`](performance/README.md) and the scenario observations for the measurements and what they mean.
+
+## Current design
+
+Each transfer:
+
+1. borrows a connection from HikariCP,
+2. starts a database transaction,
+3. inserts or checks the idempotency key,
+4. locks both account rows in ascending id order,
+5. checks the sender balance,
+6. updates the sender and receiver,
+7. stores the response against the idempotency key,
+8. commits the money and response together.
+
+The lock is taken in a consistent order so transfers in opposite directions do not deadlock. The idempotency record is committed with the money so a timeout and retry cannot move the same payment twice.
+
+The current prototype stores balances in `accounts.amount`. The append-only double-entry ledger described in the blog is the next design step, not a claim about the current schema.
+
+## License
+
+This project is for learning and experimentation. It is not a production payment system.
