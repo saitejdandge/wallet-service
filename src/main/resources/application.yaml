@@ -1,0 +1,12 @@
+ktor:
+  deployment:
+    port: 8080
+  application:
+    modules:
+      - com.ledger.setups.SerializationKt.configureSerialization
+      - com.ledger.setups.StatusPagesKt.configureStatusPages
+      - com.ledger.accounts.RoutingKt.configureRouting
+postgres:
+  url: jdbc:postgresql://localhost:5432/wallet
+  user: wallet
+  password: wallet
